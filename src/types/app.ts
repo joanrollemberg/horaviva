@@ -1,0 +1,26 @@
+export type AppMode = 'study' | 'exam';
+
+export type TimeRuleMode = 'menos' | 'y' | 'ambos';
+
+export type SpeechSpeed = 'normal' | 'slow';
+
+export interface UserPreferences {
+  timeRule: TimeRuleMode;
+  speechSpeed: SpeechSpeed;
+  soundEnabled: boolean;
+}
+
+export type ToastTone = 'default' | 'accent';
+
+export interface ToastMessage {
+  id: number;
+  title: string;
+  subtitle?: string;
+  tone?: ToastTone;
+}
+
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: string;
+  badge?: string;
+}
