@@ -20,6 +20,14 @@ import {
   iconSwapVariants,
   springSnappy,
 } from '../../lib/motion';
+import {
+  playAlmost,
+  playCorrect,
+  playIncorrect,
+  playMicStart,
+  playMicStop,
+  playSoftTap,
+} from '../../lib/soundEffects';
 import { formatSpanishTime, type ClockTime } from '../../lib/spanishTime';
 import {
   validateSpanishTime,
@@ -36,6 +44,7 @@ export interface StudyStageProps {
   time: ClockTime;
   timeRule: TimeRuleMode;
   speechSpeed: SpeechSpeed;
+  soundEnabled: boolean;
   clockTransitionMode: ClockTransitionMode;
   clockMotionNonce: number;
   isAnswerRevealed: boolean;
@@ -82,6 +91,7 @@ export function StudyStage({
   time,
   timeRule,
   speechSpeed,
+  soundEnabled,
   clockTransitionMode,
   clockMotionNonce,
   isAnswerRevealed,
@@ -112,13 +122,27 @@ export function StudyStage({
     isSupported: isTtsSupported,
   } = useSpanishSpeech(speechSpeed);
 
+  const playVerdictSound = useCallback(
+    (status: ValidationResult['status']) => {
+      if (status === 'correct') {
+        playCorrect(soundEnabled);
+      } else if (status === 'almost') {
+        playAlmost(soundEnabled);
+      } else {
+        playIncorrect(soundEnabled);
+      }
+    },
+    [soundEnabled],
+  );
+
   const handleFinalAlternatives = useCallback(
     (alternatives: string[]) => {
       const evaluated = validateSpanishTime(alternatives, time, timeRule);
+      playVerdictSound(evaluated.status);
       setValidationResult(evaluated);
       setShowManualFallback(false);
     },
-    [time, timeRule],
+    [playVerdictSound, time, timeRule],
   );
 
   const {
@@ -148,6 +172,7 @@ export function StudyStage({
   }, [time.hour, time.minute, timeRule, stopSpeech, resetRecognition]);
 
   const handleRandomizeClick = () => {
+    playSoftTap(soundEnabled);
     setShuffleSpins((count) => count + 1);
     onRandomize();
   };
@@ -204,13 +229,16 @@ export function StudyStage({
     setValidationResult(null);
     setShowManualFallback(false);
     const started = startListening();
-    if (!started) {
+    if (started) {
+      playMicStart(soundEnabled);
+    } else {
       setShowManualFallback(true);
     }
-  }, [startListening, stopSpeech]);
+  }, [soundEnabled, startListening, stopSpeech]);
 
   const handleDockSpeakClick = () => {
     if (isListening) {
+      playMicStop(soundEnabled);
       stopListening();
       return;
     }
@@ -222,10 +250,11 @@ export function StudyStage({
       stopSpeech();
       resetRecognition();
       const evaluated = validateSpanishTime([typedText], time, timeRule);
+      playVerdictSound(evaluated.status);
       setValidationResult(evaluated);
       setShowManualFallback(false);
     },
-    [resetRecognition, stopSpeech, time, timeRule],
+    [playVerdictSound, resetRecognition, stopSpeech, time, timeRule],
   );
 
   const handleOpenManualFallback = useCallback(() => {

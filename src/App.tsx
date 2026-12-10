@@ -18,7 +18,9 @@ import { GlassToast } from './components/ui/GlassToast';
 import { SegmentedControl } from './components/ui/SegmentedControl';
 import { usePreferences } from './hooks/usePreferences';
 import { iconSwapVariants, springSnappy } from './lib/motion';
+import { playSoftTap } from './lib/soundEffects';
 import { getRandomClockTime, type ClockTime } from './lib/spanishTime';
+import { stopSpanishSpeech } from './lib/speech';
 import type {
   AppMode,
   SegmentedOption,
@@ -136,9 +138,22 @@ export default function App() {
     };
   }, []);
 
+  const handleChangeMode = useCallback(
+    (nextMode: AppMode) => {
+      if (nextMode === mode) return;
+      stopSpanishSpeech();
+      playSoftTap(preferences.soundEnabled);
+      setMode(nextMode);
+    },
+    [mode, preferences.soundEnabled],
+  );
+
   const handleToggleSound = useCallback(() => {
     const nextEnabled = !preferences.soundEnabled;
     toggleSound();
+    if (nextEnabled) {
+      playSoftTap(true);
+    }
     showToast(
       nextEnabled ? 'Efeitos sonoros ativados' : 'Efeitos sonoros silenciados',
       nextEnabled
@@ -152,10 +167,14 @@ export default function App() {
     setClockMotion((prev) => ({ mode: 'spin', nonce: prev.nonce + 1 }));
   }, []);
 
-  const handleApplyCustomTime = useCallback((nextTime: ClockTime) => {
-    setStudyTime(nextTime);
-    setClockMotion((prev) => ({ mode: 'glide', nonce: prev.nonce + 1 }));
-  }, []);
+  const handleApplyCustomTime = useCallback(
+    (nextTime: ClockTime) => {
+      playSoftTap(preferences.soundEnabled);
+      setStudyTime(nextTime);
+      setClockMotion((prev) => ({ mode: 'glide', nonce: prev.nonce + 1 }));
+    },
+    [preferences.soundEnabled],
+  );
 
   const handleToggleAnswerReveal = useCallback(() => {
     setIsAnswerRevealed((prev) => !prev);
@@ -248,7 +267,7 @@ export default function App() {
           <SegmentedControl
             options={MODE_OPTIONS}
             value={mode}
-            onChange={setMode}
+            onChange={handleChangeMode}
             layoutId="mode-pill"
             ariaLabel="Alternar entre modo Estudar e Prova Oral"
           />
@@ -295,6 +314,7 @@ export default function App() {
                 time={studyTime}
                 timeRule={preferences.timeRule}
                 speechSpeed={preferences.speechSpeed}
+                soundEnabled={preferences.soundEnabled}
                 clockTransitionMode={clockMotion.mode}
                 clockMotionNonce={clockMotion.nonce}
                 isAnswerRevealed={isAnswerRevealed}
@@ -308,7 +328,10 @@ export default function App() {
               <ExamStage
                 key="exam"
                 timeRule={preferences.timeRule}
+                speechSpeed={preferences.speechSpeed}
+                soundEnabled={preferences.soundEnabled}
                 onOpenPreferences={() => setIsPreferencesOpen(true)}
+                onGoToStudy={() => handleChangeMode('study')}
                 onNotify={showToast}
               />
             )}

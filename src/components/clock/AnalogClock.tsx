@@ -23,6 +23,8 @@ export interface AnalogClockProps {
   motionNonce?: number;
   /** Show the discreet hidden-by-default digital peek toggle below the dial */
   showDigitalToggle?: boolean;
+  /** Hide the digital peek toggle completely (used during blind Prova Oral exam) */
+  hideDigitalToggle?: boolean;
   className?: string;
 }
 
@@ -102,6 +104,7 @@ export function AnalogClock({
   transitionMode = 'glide',
   motionNonce = 0,
   showDigitalToggle = true,
+  hideDigitalToggle = false,
   className = '',
 }: AnalogClockProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -413,7 +416,7 @@ export function AnalogClock({
       </div>
 
       {/* Discreet Digital Peek Toggle (hidden by default) */}
-      {showDigitalToggle && (
+      {showDigitalToggle && !hideDigitalToggle && (
         <GlassPill
           onClick={() => setShowDigital((prev) => !prev)}
           ariaLabel={
