@@ -396,37 +396,56 @@ function pickRandom<T>(items: readonly T[]): T {
   return items[Math.floor(Math.random() * items.length)];
 }
 
+export interface RandomClockTimeOptions {
+  step?: 'all' | '5min';
+}
+
+const EXAM_FAVORITE_FIVE_MINUTES = [0, 15, 30, 45] as const;
+
+function pickFiveMinuteCandidate(): ClockTime {
+  const trapRoll = Math.random();
+  if (trapRoll < 0.16) {
+    return {
+      hour: 12,
+      minute: pickRandom(TRICKY_TWELVE_MINUTES),
+    };
+  }
+  if (trapRoll < 0.3) {
+    return {
+      hour: 1,
+      minute: pickRandom(FIVE_MINUTE_STOPS),
+    };
+  }
+  if (trapRoll < 0.48) {
+    return {
+      hour: randomInt(1, 12),
+      minute: pickRandom(EXAM_FAVORITE_FIVE_MINUTES),
+    };
+  }
+  return {
+    hour: randomInt(1, 12),
+    minute: pickRandom(FIVE_MINUTE_STOPS),
+  };
+}
+
 /**
  * Generates an exam-friendly random 12-hour analog time:
  * - Never returns the exact same { hour, minute } twice in a row.
- * - ~70% multiples of 5 (with healthy emphasis on tricky 12:35-12:55 and 1:00-1:55).
- * - ~30% non-multiples of 5 so exact minutes are also practiced.
+ * - When `options.step === '5min'`, strictly returns multiples of 5 (:00..:55).
+ * - Otherwise ~70% multiples of 5 and ~30% exact non-multiple-of-5 minutes.
  */
-export function getRandomClockTime(current?: ClockTime): ClockTime {
+export function getRandomClockTime(
+  current?: ClockTime,
+  options?: RandomClockTimeOptions,
+): ClockTime {
   const normalizedCurrent = current ? normalizeClockTime(current) : undefined;
+  const onlyFiveMinuteSteps = options?.step === '5min';
 
-  for (let attempt = 0; attempt < 32; attempt += 1) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
     let candidate: ClockTime;
 
-    if (Math.random() < 0.7) {
-      // Multiples of 5 with extra exam-trap focus (~28% on 12:35-12:55 or 1:00-1:55)
-      const trapRoll = Math.random();
-      if (trapRoll < 0.14) {
-        candidate = {
-          hour: 12,
-          minute: pickRandom(TRICKY_TWELVE_MINUTES),
-        };
-      } else if (trapRoll < 0.28) {
-        candidate = {
-          hour: 1,
-          minute: pickRandom(FIVE_MINUTE_STOPS),
-        };
-      } else {
-        candidate = {
-          hour: randomInt(1, 12),
-          minute: pickRandom(FIVE_MINUTE_STOPS),
-        };
-      }
+    if (onlyFiveMinuteSteps || Math.random() < 0.7) {
+      candidate = pickFiveMinuteCandidate();
     } else {
       // Exact non-multiple-of-5 minutes (1..59 excluding multiples of 5)
       let minute = randomInt(1, 59);
@@ -448,7 +467,7 @@ export function getRandomClockTime(current?: ClockTime): ClockTime {
     }
   }
 
-  // Deterministic fallback if RNG repeatedly collides
+  // Deterministic fallback guaranteed to differ and respect '5min' step
   const fallbackHour = normalizedCurrent
     ? (normalizedCurrent.hour % 12) + 1
     : 3;

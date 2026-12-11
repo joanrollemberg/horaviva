@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { SpeechSpeed, TimeRuleMode, UserPreferences } from '../types/app';
+import type {
+  SpeechSpeed,
+  StudyMinuteStep,
+  TimeRuleMode,
+  UserPreferences,
+} from '../types/app';
 
 const STORAGE_KEY = 'horaviva:preferences:v1';
 
@@ -7,6 +12,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   timeRule: 'ambos',
   speechSpeed: 'normal',
   soundEnabled: true,
+  showDialGuides: true,
+  studyMinuteStep: 'all',
 };
 
 function isValidTimeRule(value: unknown): value is TimeRuleMode {
@@ -15,6 +22,10 @@ function isValidTimeRule(value: unknown): value is TimeRuleMode {
 
 function isValidSpeechSpeed(value: unknown): value is SpeechSpeed {
   return value === 'normal' || value === 'slow';
+}
+
+function isValidStudyMinuteStep(value: unknown): value is StudyMinuteStep {
+  return value === 'all' || value === '5min';
 }
 
 function loadPreferences(): UserPreferences {
@@ -45,6 +56,13 @@ function loadPreferences(): UserPreferences {
         typeof record.soundEnabled === 'boolean'
           ? record.soundEnabled
           : DEFAULT_PREFERENCES.soundEnabled,
+      showDialGuides:
+        typeof record.showDialGuides === 'boolean'
+          ? record.showDialGuides
+          : DEFAULT_PREFERENCES.showDialGuides,
+      studyMinuteStep: isValidStudyMinuteStep(record.studyMinuteStep)
+        ? record.studyMinuteStep
+        : DEFAULT_PREFERENCES.studyMinuteStep,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -52,7 +70,8 @@ function loadPreferences(): UserPreferences {
 }
 
 export function usePreferences() {
-  const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
+  const [preferences, setPreferences] =
+    useState<UserPreferences>(loadPreferences);
 
   useEffect(() => {
     try {
@@ -63,7 +82,9 @@ export function usePreferences() {
   }, [preferences]);
 
   const setTimeRule = useCallback((timeRule: TimeRuleMode) => {
-    setPreferences((prev) => (prev.timeRule === timeRule ? prev : { ...prev, timeRule }));
+    setPreferences((prev) =>
+      prev.timeRule === timeRule ? prev : { ...prev, timeRule },
+    );
   }, []);
 
   const setSpeechSpeed = useCallback((speechSpeed: SpeechSpeed) => {
@@ -82,11 +103,37 @@ export function usePreferences() {
     setPreferences((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }));
   }, []);
 
+  const setShowDialGuides = useCallback((showDialGuides: boolean) => {
+    setPreferences((prev) =>
+      prev.showDialGuides === showDialGuides
+        ? prev
+        : { ...prev, showDialGuides },
+    );
+  }, []);
+
+  const toggleDialGuides = useCallback(() => {
+    setPreferences((prev) => ({
+      ...prev,
+      showDialGuides: !prev.showDialGuides,
+    }));
+  }, []);
+
+  const setStudyMinuteStep = useCallback((studyMinuteStep: StudyMinuteStep) => {
+    setPreferences((prev) =>
+      prev.studyMinuteStep === studyMinuteStep
+        ? prev
+        : { ...prev, studyMinuteStep },
+    );
+  }, []);
+
   return {
     preferences,
     setTimeRule,
     setSpeechSpeed,
     setSoundEnabled,
     toggleSound,
+    setShowDialGuides,
+    toggleDialGuides,
+    setStudyMinuteStep,
   };
 }

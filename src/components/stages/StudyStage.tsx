@@ -19,21 +19,27 @@ import {
   fadeBlurVariants,
   iconSwapVariants,
   springSnappy,
+  tactileTap,
 } from '../../lib/motion';
 import {
   playAlmost,
+  playClockSpin,
   playCorrect,
   playIncorrect,
   playMicStart,
   playMicStop,
-  playSoftTap,
 } from '../../lib/soundEffects';
 import { formatSpanishTime, type ClockTime } from '../../lib/spanishTime';
 import {
   validateSpanishTime,
   type ValidationResult,
 } from '../../lib/timeValidator';
-import type { SpeechSpeed, TimeRuleMode, ToastTone } from '../../types/app';
+import type {
+  SpeechSpeed,
+  StudyMinuteStep,
+  TimeRuleMode,
+  ToastTone,
+} from '../../types/app';
 import { AnalogClock, type ClockTransitionMode } from '../clock/AnalogClock';
 import { AnswerRevealCard } from '../study/AnswerRevealCard';
 import { VoiceFeedbackCard } from '../study/VoiceFeedbackCard';
@@ -45,11 +51,14 @@ export interface StudyStageProps {
   timeRule: TimeRuleMode;
   speechSpeed: SpeechSpeed;
   soundEnabled: boolean;
+  showDialGuides: boolean;
+  studyMinuteStep: StudyMinuteStep;
   clockTransitionMode: ClockTransitionMode;
   clockMotionNonce: number;
   isAnswerRevealed: boolean;
   onToggleAnswerReveal: () => void;
   onRevealAnswer: () => void;
+  onChangeStudyMinuteStep: (step: StudyMinuteStep) => void;
   onRandomize: () => void;
   onOpenTimePicker: () => void;
   onNotify: (title: string, subtitle?: string, tone?: ToastTone) => void;
@@ -58,6 +67,14 @@ export interface StudyStageProps {
   /** Optional slot override for custom answer card rendering */
   answerSlot?: ReactNode;
 }
+
+const STUDY_STEP_OPTIONS: ReadonlyArray<{
+  value: StudyMinuteStep;
+  label: string;
+}> = [
+  { value: 'all', label: 'Todos' },
+  { value: '5min', label: '5 em 5' },
+];
 
 function DockEqualizerBars() {
   const prefersReducedMotion = useReducedMotion();
@@ -92,11 +109,14 @@ export function StudyStage({
   timeRule,
   speechSpeed,
   soundEnabled,
+  showDialGuides,
+  studyMinuteStep,
   clockTransitionMode,
   clockMotionNonce,
   isAnswerRevealed,
   onToggleAnswerReveal,
   onRevealAnswer,
+  onChangeStudyMinuteStep,
   onRandomize,
   onOpenTimePicker,
   onNotify,
@@ -172,7 +192,7 @@ export function StudyStage({
   }, [time.hour, time.minute, timeRule, stopSpeech, resetRecognition]);
 
   const handleRandomizeClick = () => {
-    playSoftTap(soundEnabled);
+    playClockSpin(soundEnabled);
     setShuffleSpins((count) => count + 1);
     onRandomize();
   };
@@ -289,8 +309,8 @@ export function StudyStage({
           }}
         />
 
-        {/* Top micro status strip */}
-        <div className="relative z-10 flex w-full items-center justify-between">
+        {/* Top micro status strip with compact Study step toggle */}
+        <div className="relative z-10 flex w-full items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.02em] text-white/55">
             <span
               aria-hidden="true"
@@ -299,9 +319,41 @@ export function StudyStage({
             Prática guiada
           </span>
 
-          <span className="rounded-full border border-white/10 bg-white/[0.045] px-2.5 py-0.5 text-[10px] font-medium tracking-[0.02em] text-white/50">
-            Relógio analógico
-          </span>
+          <div
+            role="tablist"
+            aria-label="Intervalo de minutos no modo Estudar"
+            className="glass-recessed inline-grid grid-cols-2 rounded-full p-0.5"
+          >
+            {STUDY_STEP_OPTIONS.map((option) => {
+              const isActive = studyMinuteStep === option.value;
+              return (
+                <motion.button
+                  key={option.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  whileTap={tactileTap}
+                  transition={springSnappy}
+                  onClick={() => onChangeStudyMinuteStep(option.value)}
+                  className={`relative z-10 rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-[0.01em] select-none transition-colors ${
+                    isActive
+                      ? 'text-white'
+                      : 'text-white/50 hover:text-white/80'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="study-step-pill"
+                      transition={springSnappy}
+                      aria-hidden="true"
+                      className="glass-pill-active pointer-events-none absolute inset-0 -z-10 rounded-full"
+                    />
+                  )}
+                  {option.label}
+                </motion.button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Centered Apple Dark Glass Analog Clock */}
@@ -311,6 +363,7 @@ export function StudyStage({
               time={time}
               transitionMode={clockTransitionMode}
               motionNonce={clockMotionNonce}
+              showGuides={showDialGuides}
             />
           )}
         </div>

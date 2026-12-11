@@ -18,12 +18,13 @@ import { GlassToast } from './components/ui/GlassToast';
 import { SegmentedControl } from './components/ui/SegmentedControl';
 import { usePreferences } from './hooks/usePreferences';
 import { iconSwapVariants, springSnappy } from './lib/motion';
-import { playSoftTap } from './lib/soundEffects';
+import { playClockSpin, playSoftTap } from './lib/soundEffects';
 import { getRandomClockTime, type ClockTime } from './lib/spanishTime';
 import { stopSpanishSpeech } from './lib/speech';
 import type {
   AppMode,
   SegmentedOption,
+  StudyMinuteStep,
   TimeRuleMode,
   ToastMessage,
   ToastTone,
@@ -98,6 +99,8 @@ export default function App() {
     setTimeRule,
     setSpeechSpeed,
     toggleSound,
+    toggleDialGuides,
+    setStudyMinuteStep,
   } = usePreferences();
 
   const dismissToast = useCallback(() => {
@@ -163,13 +166,42 @@ export default function App() {
   }, [preferences.soundEnabled, showToast, toggleSound]);
 
   const handleRandomizeTime = useCallback(() => {
-    setStudyTime((prev) => getRandomClockTime(prev));
+    setStudyTime((prev) =>
+      getRandomClockTime(prev, { step: preferences.studyMinuteStep }),
+    );
     setClockMotion((prev) => ({ mode: 'spin', nonce: prev.nonce + 1 }));
-  }, []);
+  }, [preferences.studyMinuteStep]);
+
+  const handleChangeStudyMinuteStep = useCallback(
+    (nextStep: StudyMinuteStep) => {
+      if (nextStep === preferences.studyMinuteStep) return;
+      setStudyMinuteStep(nextStep);
+
+      if (nextStep === '5min' && studyTime.minute % 5 !== 0) {
+        playClockSpin(preferences.soundEnabled);
+        setStudyTime((prev) => getRandomClockTime(prev, { step: '5min' }));
+        setClockMotion((prev) => ({ mode: 'spin', nonce: prev.nonce + 1 }));
+        return;
+      }
+
+      playSoftTap(preferences.soundEnabled);
+    },
+    [
+      preferences.soundEnabled,
+      preferences.studyMinuteStep,
+      setStudyMinuteStep,
+      studyTime.minute,
+    ],
+  );
+
+  const handleToggleDialGuides = useCallback(() => {
+    playSoftTap(preferences.soundEnabled);
+    toggleDialGuides();
+  }, [preferences.soundEnabled, toggleDialGuides]);
 
   const handleApplyCustomTime = useCallback(
     (nextTime: ClockTime) => {
-      playSoftTap(preferences.soundEnabled);
+      playClockSpin(preferences.soundEnabled);
       setStudyTime(nextTime);
       setClockMotion((prev) => ({ mode: 'glide', nonce: prev.nonce + 1 }));
     },
@@ -315,11 +347,14 @@ export default function App() {
                 timeRule={preferences.timeRule}
                 speechSpeed={preferences.speechSpeed}
                 soundEnabled={preferences.soundEnabled}
+                showDialGuides={preferences.showDialGuides}
+                studyMinuteStep={preferences.studyMinuteStep}
                 clockTransitionMode={clockMotion.mode}
                 clockMotionNonce={clockMotion.nonce}
                 isAnswerRevealed={isAnswerRevealed}
                 onToggleAnswerReveal={handleToggleAnswerReveal}
                 onRevealAnswer={handleRevealAnswer}
+                onChangeStudyMinuteStep={handleChangeStudyMinuteStep}
                 onRandomize={handleRandomizeTime}
                 onOpenTimePicker={() => setIsTimePickerOpen(true)}
                 onNotify={showToast}
@@ -330,6 +365,7 @@ export default function App() {
                 timeRule={preferences.timeRule}
                 speechSpeed={preferences.speechSpeed}
                 soundEnabled={preferences.soundEnabled}
+                showDialGuides={preferences.showDialGuides}
                 onOpenPreferences={() => setIsPreferencesOpen(true)}
                 onGoToStudy={() => handleChangeMode('study')}
                 onNotify={showToast}
@@ -346,6 +382,8 @@ export default function App() {
         preferences={preferences}
         onChangeTimeRule={setTimeRule}
         onChangeSpeechSpeed={setSpeechSpeed}
+        onChangeStudyMinuteStep={handleChangeStudyMinuteStep}
+        onToggleDialGuides={handleToggleDialGuides}
         onToggleSound={toggleSound}
       />
 

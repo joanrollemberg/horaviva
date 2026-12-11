@@ -25,6 +25,8 @@ export interface AnalogClockProps {
   showDigitalToggle?: boolean;
   /** Hide the digital peek toggle completely (used during blind Prova Oral exam) */
   hideDigitalToggle?: boolean;
+  /** Highlight exact active hour (violet) and minute tick (orange) on the dial */
+  showGuides?: boolean;
   className?: string;
 }
 
@@ -105,6 +107,7 @@ export function AnalogClock({
   motionNonce = 0,
   showDigitalToggle = true,
   hideDigitalToggle = false,
+  showGuides = true,
   className = '',
 }: AnalogClockProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -179,6 +182,10 @@ export function AnalogClock({
   const bezelGradId = `hv-bezel-${safeUid}`;
   const auroraArcId = `hv-aurora-${safeUid}`;
   const dialFillId = `hv-dial-${safeUid}`;
+
+  const activeMinuteTick = normalized.minute;
+  const activeHour = normalized.hour;
+  const activeHourTick = (normalized.hour % 12) * 5;
 
   return (
     <div className={`flex flex-col items-center gap-3 ${className}`.trim()}>
@@ -290,18 +297,79 @@ export function AnalogClock({
             strokeWidth="1"
           />
 
-          {/* 60 calibrated minute ticks */}
+          {/* 60 calibrated minute ticks (with optional precision guides) */}
           {TICK_INDICES.map((tick) => {
             const isHourTick = tick % 5 === 0;
             const isCardinal = tick % 15 === 0;
+            const isActiveMinute = showGuides && tick === activeMinuteTick;
+            const isActiveHourMark =
+              showGuides && tick === activeHourTick && !isActiveMinute;
+
             const angleRad = ((tick * 6 - 90) * Math.PI) / 180;
-            const outerR = 114.5;
-            const innerR = isCardinal ? 104.5 : isHourTick ? 106 : 110;
+            const outerR = isActiveMinute ? 116 : 114.5;
+            const innerR = isActiveMinute
+              ? isCardinal
+                ? 102.5
+                : isHourTick
+                  ? 103.5
+                  : 106.5
+              : isActiveHourMark
+                ? isCardinal
+                  ? 103.5
+                  : 105
+                : isCardinal
+                  ? 104.5
+                  : isHourTick
+                    ? 106
+                    : 110;
 
             const x1 = CENTER + innerR * Math.cos(angleRad);
             const y1 = CENTER + innerR * Math.sin(angleRad);
             const x2 = CENTER + outerR * Math.cos(angleRad);
             const y2 = CENTER + outerR * Math.sin(angleRad);
+
+            if (isActiveMinute) {
+              const tipX = CENTER + 116.5 * Math.cos(angleRad);
+              const tipY = CENTER + 116.5 * Math.sin(angleRad);
+
+              return (
+                <g key={tick} className="dial-guide-pulse-orange">
+                  <circle
+                    cx={tipX}
+                    cy={tipY}
+                    r="5.2"
+                    fill="#FB923C"
+                    fillOpacity="0.28"
+                  />
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="#FB923C"
+                    strokeWidth={isCardinal ? 3.2 : isHourTick ? 2.8 : 2.3}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={tipX} cy={tipY} r="2.3" fill="#FDBA74" />
+                </g>
+              );
+            }
+
+            if (isActiveHourMark) {
+              return (
+                <line
+                  key={tick}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke="#A78BFA"
+                  strokeWidth={isCardinal ? 3 : 2.6}
+                  strokeLinecap="round"
+                  className="dial-guide-pulse-violet"
+                />
+              );
+            }
 
             return (
               <line
@@ -323,33 +391,62 @@ export function AnalogClock({
             );
           })}
 
-          {/* Crisp Inter numerals 1 through 12 */}
+          {/* Crisp Inter numerals 1 through 12 (with optional active hour violet glow) */}
           {NUMERALS.map((num) => {
             const isCardinal = num % 3 === 0;
+            const isActiveHourNumeral = showGuides && num === activeHour;
             const angleRad = ((num * 30 - 90) * Math.PI) / 180;
             const radius = 87;
             const x = CENTER + radius * Math.cos(angleRad);
             const y = CENTER + radius * Math.sin(angleRad);
 
             return (
-              <text
+              <g
                 key={num}
-                x={x}
-                y={y}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fill={
-                  isCardinal
-                    ? 'rgba(255, 255, 255, 0.95)'
-                    : 'rgba(255, 255, 255, 0.72)'
+                className={
+                  isActiveHourNumeral ? 'dial-guide-pulse-violet' : undefined
                 }
-                fontSize={isCardinal ? '16.5' : '14.5'}
-                fontWeight={isCardinal ? '600' : '500'}
-                fontFamily="Inter, -apple-system, BlinkMacSystemFont, sans-serif"
-                style={{ fontVariantNumeric: 'tabular-nums' }}
               >
-                {num}
-              </text>
+                {isActiveHourNumeral && (
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r="13.5"
+                    fill="rgba(167, 139, 250, 0.17)"
+                    stroke="rgba(196, 181, 253, 0.34)"
+                    strokeWidth="0.95"
+                  />
+                )}
+                <text
+                  x={x}
+                  y={y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={
+                    isActiveHourNumeral
+                      ? '#DDD6FE'
+                      : isCardinal
+                        ? 'rgba(255, 255, 255, 0.95)'
+                        : 'rgba(255, 255, 255, 0.72)'
+                  }
+                  fontSize={
+                    isActiveHourNumeral
+                      ? isCardinal
+                        ? '17.5'
+                        : '16'
+                      : isCardinal
+                        ? '16.5'
+                        : '14.5'
+                  }
+                  fontWeight={
+                    isActiveHourNumeral ? '700' : isCardinal ? '600' : '500'
+                  }
+                  fontFamily="Inter, -apple-system, BlinkMacSystemFont, sans-serif"
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  {num}
+                </text>
+              </g>
             );
           })}
         </svg>

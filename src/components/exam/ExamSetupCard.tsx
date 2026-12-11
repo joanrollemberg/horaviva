@@ -13,7 +13,7 @@ import type {
   ExamConfig,
   ExamCountOption,
   ExamPoolMode,
-  ExamTimerMode,
+  ExamTimerSeconds,
 } from '../../lib/examEngine';
 import { fadeBlurVariants, springSnappy, tactileTap } from '../../lib/motion';
 import type { SegmentedOption, TimeRuleMode } from '../../types/app';
@@ -27,13 +27,14 @@ export interface ExamSetupCardProps {
   history: ExamHistory;
   onChangeCount: (count: ExamCountOption) => void;
   onChangePool: (pool: ExamPoolMode) => void;
-  onChangeTimerMode: (timerMode: ExamTimerMode) => void;
+  onChangeTimerSeconds: (timerSeconds: ExamTimerSeconds) => void;
   onOpenPreferences: () => void;
   onStartExam: () => void;
   onStartDifficultReview: () => void;
 }
 
 type CountValue = '5' | '8' | '10';
+type TimerOptionValue = 'free' | '10' | '15' | '20' | '30';
 
 const COUNT_OPTIONS: ReadonlyArray<SegmentedOption<CountValue>> = [
   { value: '5', label: '5' },
@@ -47,9 +48,12 @@ const POOL_OPTIONS: ReadonlyArray<SegmentedOption<ExamPoolMode>> = [
   { value: 'multiplos5', label: 'De 5 em 5' },
 ];
 
-const TIMER_OPTIONS: ReadonlyArray<SegmentedOption<ExamTimerMode>> = [
+const TIMER_OPTIONS: ReadonlyArray<SegmentedOption<TimerOptionValue>> = [
   { value: 'free', label: 'Livre' },
-  { value: '15s', label: '15s' },
+  { value: '10', label: '10s' },
+  { value: '15', label: '15s' },
+  { value: '20', label: '20s' },
+  { value: '30', label: '30s' },
 ];
 
 const POOL_HINTS: Record<ExamPoolMode, string> = {
@@ -64,13 +68,22 @@ const RULE_DESCRIPTIONS: Record<TimeRuleMode, string> = {
   ambos: 'Ambos — aceita “menos” e “y”',
 };
 
+function timerSecondsToValue(seconds: ExamTimerSeconds): TimerOptionValue {
+  return seconds === null ? 'free' : (String(seconds) as TimerOptionValue);
+}
+
+function valueToTimerSeconds(value: TimerOptionValue): ExamTimerSeconds {
+  if (value === 'free') return null;
+  return Number(value) as Exclude<ExamTimerSeconds, null>;
+}
+
 export function ExamSetupCard({
   config,
   timeRule,
   history,
   onChangeCount,
   onChangePool,
-  onChangeTimerMode,
+  onChangeTimerSeconds,
   onOpenPreferences,
   onStartExam,
   onStartDifficultReview,
@@ -166,30 +179,27 @@ export function ExamSetupCard({
             </p>
           </div>
 
-          {/* Optional timer toggle */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2">
-            <div className="flex items-center gap-2">
-              <Timer className="h-4 w-4 shrink-0 text-[#FDBA74]" />
-              <div className="leading-tight">
-                <span className="block text-xs font-semibold text-white/90">
-                  Tempo por relógio
-                </span>
-                <span className="block text-[10px] text-white/45">
-                  {config.timerMode === '15s'
-                    ? 'Contagem suave de 15s'
-                    : 'Sem cronômetro'}
-                </span>
-              </div>
+          {/* Configurable exam timer selector (Livre / 10s / 15s / 20s / 30s) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-white/70 uppercase">
+                <Timer className="h-3.5 w-3.5 text-[#FDBA74]" />
+                Tempo por relógio
+              </span>
+              <span className="tabular-nums text-[11px] text-white/45">
+                {config.timerSeconds === null
+                  ? 'Sem cronômetro'
+                  : `${config.timerSeconds}s por relógio`}
+              </span>
             </div>
 
             <SegmentedControl
               options={TIMER_OPTIONS}
-              value={config.timerMode}
-              onChange={onChangeTimerMode}
-              layoutId="exam-timer"
-              ariaLabel="Tempo por relógio"
+              value={timerSecondsToValue(config.timerSeconds)}
+              onChange={(val) => onChangeTimerSeconds(valueToTimerSeconds(val))}
+              layoutId="exam-timer-pill"
+              ariaLabel="Tempo limite por relógio na prova"
               size="sm"
-              className="w-[144px] shrink-0"
             />
           </div>
 

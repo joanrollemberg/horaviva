@@ -8,12 +8,12 @@ import type { ValidationStatus } from './timeValidator';
 
 export type ExamCountOption = 5 | 8 | 10;
 export type ExamPoolMode = 'misto' | 'pegadinhas' | 'multiplos5';
-export type ExamTimerMode = 'free' | '15s';
+export type ExamTimerSeconds = null | 10 | 15 | 20 | 30;
 
 export interface ExamConfig {
   count: ExamCountOption;
   pool: ExamPoolMode;
-  timerMode: ExamTimerMode;
+  timerSeconds: ExamTimerSeconds;
   customTimes?: ClockTime[];
   isReviewRound?: boolean;
 }

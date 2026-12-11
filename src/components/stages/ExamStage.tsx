@@ -8,10 +8,10 @@ import {
   type ExamCountOption,
   type ExamPoolMode,
   type ExamQuestionRecord,
-  type ExamTimerMode,
+  type ExamTimerSeconds,
 } from '../../lib/examEngine';
 import { fadeBlurVariants } from '../../lib/motion';
-import { playSoftTap } from '../../lib/soundEffects';
+import { playClockSpin, playSoftTap } from '../../lib/soundEffects';
 import type { ClockTime } from '../../lib/spanishTime';
 import type { SpeechSpeed, TimeRuleMode, ToastTone } from '../../types/app';
 import { ExamSessionView } from '../exam/ExamSessionView';
@@ -22,6 +22,7 @@ export interface ExamStageProps {
   timeRule: TimeRuleMode;
   speechSpeed: SpeechSpeed;
   soundEnabled: boolean;
+  showDialGuides: boolean;
   onOpenPreferences: () => void;
   onGoToStudy: () => void;
   onNotify: (title: string, subtitle?: string, tone?: ToastTone) => void;
@@ -34,13 +35,14 @@ type ExamPhase = 'setup' | 'running' | 'summary';
 const DEFAULT_EXAM_CONFIG: ExamConfig = {
   count: 8,
   pool: 'misto',
-  timerMode: 'free',
+  timerSeconds: null,
 };
 
 export function ExamStage({
   timeRule,
   speechSpeed,
   soundEnabled,
+  showDialGuides,
   onOpenPreferences,
   onGoToStudy,
   onNotify,
@@ -60,7 +62,7 @@ export function ExamStage({
       const questions = generateExamQuestions(roundConfig);
       if (questions.length === 0) return;
 
-      playSoftTap(soundEnabled);
+      playClockSpin(soundEnabled);
       setActiveQuestions(questions);
       setActiveIsReview(Boolean(roundConfig.isReviewRound));
       setLastRecords([]);
@@ -129,10 +131,10 @@ export function ExamStage({
     [soundEnabled],
   );
 
-  const handleChangeTimerMode = useCallback(
-    (timerMode: ExamTimerMode) => {
+  const handleChangeTimerSeconds = useCallback(
+    (timerSeconds: ExamTimerSeconds) => {
       playSoftTap(soundEnabled);
-      setConfig((prev) => ({ ...prev, timerMode }));
+      setConfig((prev) => ({ ...prev, timerSeconds }));
     },
     [soundEnabled],
   );
@@ -170,7 +172,7 @@ export function ExamStage({
             history={history}
             onChangeCount={handleChangeCount}
             onChangePool={handleChangePool}
-            onChangeTimerMode={handleChangeTimerMode}
+            onChangeTimerSeconds={handleChangeTimerSeconds}
             onOpenPreferences={onOpenPreferences}
             onStartExam={handleStartExam}
             onStartDifficultReview={handleStartDifficultReview}
@@ -184,7 +186,8 @@ export function ExamStage({
             timeRule={timeRule}
             speechSpeed={speechSpeed}
             soundEnabled={soundEnabled}
-            timerMode={config.timerMode}
+            showDialGuides={showDialGuides}
+            timerSeconds={config.timerSeconds}
             isReviewRound={activeIsReview}
             onFinish={handleFinishSession}
             onExit={handleExitSession}

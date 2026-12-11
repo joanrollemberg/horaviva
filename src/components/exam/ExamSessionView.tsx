@@ -14,10 +14,12 @@ import {
   Check,
   CheckCircle2,
   Flame,
+  HelpCircle,
   Keyboard,
   LogOut,
   Mic,
   MicOff,
+  RotateCcw,
   SkipForward,
   Sparkles,
   Square,
@@ -30,7 +32,7 @@ import {
   createSkippedRecord,
   getPointsForStatus,
   type ExamQuestionRecord,
-  type ExamTimerMode,
+  type ExamTimerSeconds,
 } from '../../lib/examEngine';
 import {
   fadeBlurVariants,
@@ -41,15 +43,18 @@ import {
 } from '../../lib/motion';
 import {
   playAlmost,
+  playClockSpin,
   playCorrect,
   playIncorrect,
   playMicStart,
   playMicStop,
   playSoftTap,
+  playTimerTick,
 } from '../../lib/soundEffects';
 import { formatSpanishTime, type ClockTime } from '../../lib/spanishTime';
 import {
   validateSpanishTime,
+  type ValidationResult,
   type ValidationStatus,
 } from '../../lib/timeValidator';
 import type { SpeechSpeed, TimeRuleMode, ToastTone } from '../../types/app';
@@ -62,14 +67,17 @@ export interface ExamSessionViewProps {
   timeRule: TimeRuleMode;
   speechSpeed: SpeechSpeed;
   soundEnabled: boolean;
-  timerMode: ExamTimerMode;
+  showDialGuides: boolean;
+  timerSeconds: ExamTimerSeconds;
   isReviewRound?: boolean;
   onFinish: (records: ExamQuestionRecord[]) => void;
   onExit: () => void;
   onNotify: (title: string, subtitle?: string, tone?: ToastTone) => void;
 }
 
-const QUESTION_TIMER_SECONDS = 15;
+interface PendingVoiceConfirmation {
+  verdict: ValidationResult;
+}
 
 const VISUALIZER_BARS = [
   { id: 'eb1', heights: [8, 20, 10, 24, 8], duration: 1.0, delay: 0 },
@@ -123,7 +131,8 @@ export function ExamSessionView({
   timeRule,
   speechSpeed,
   soundEnabled,
-  timerMode,
+  showDialGuides,
+  timerSeconds,
   isReviewRound = false,
   onFinish,
   onExit,
@@ -135,18 +144,26 @@ export function ExamSessionView({
   const [currentRecord, setCurrentRecord] = useState<ExamQuestionRecord | null>(
     null,
   );
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingVoiceConfirmation | null>(null);
   const [streak, setStreak] = useState(0);
-  const [secondsLeft, setSecondsLeft] = useState(QUESTION_TIMER_SECONDS);
+  const [secondsLeft, setSecondsLeft] = useState<number>(timerSeconds ?? 0);
   const [isTimedOut, setIsTimedOut] = useState(false);
   const [showTypedInput, setShowTypedInput] = useState(false);
   const [typedAnswer, setTypedAnswer] = useState('');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const currentRecordRef = useRef<ExamQuestionRecord | null>(null);
+  const pendingConfirmationRef = useRef<PendingVoiceConfirmation | null>(null);
+  const isListeningRef = useRef(false);
 
   useEffect(() => {
     currentRecordRef.current = currentRecord;
   }, [currentRecord]);
+
+  useEffect(() => {
+    pendingConfirmationRef.current = pendingConfirmation;
+  }, [pendingConfirmation]);
 
   const currentTime = questions[currentIndex] ?? { hour: 3, minute: 45 };
   const totalQuestions = questions.length;
@@ -165,11 +182,10 @@ export function ExamSessionView({
     isSupported: isTtsSupported,
   } = useSpanishSpeech(speechSpeed);
 
-  const commitEvaluatedAnswer = useCallback(
-    (alternatives: readonly string[]) => {
+  const commitVerdict = useCallback(
+    (verdict: ValidationResult) => {
       if (currentRecordRef.current !== null) return;
 
-      const verdict = validateSpanishTime(alternatives, currentTime, timeRule);
       const nextRecord: ExamQuestionRecord = {
         time: currentTime,
         digitalLabel: expected.digitalLabel,
@@ -193,12 +209,41 @@ export function ExamSessionView({
         setStreak(0);
       }
 
+      setPendingConfirmation(null);
       setCurrentRecord(nextRecord);
       setRecords((prev) => [...prev, nextRecord]);
       setShowTypedInput(false);
       setTypedAnswer('');
     },
     [currentTime, expected.digitalLabel, soundEnabled, timeRule],
+  );
+
+  /**
+   * Microphone STT handler (exam-only confirmation gate):
+   * - 'correct' grades immediately with zero friction.
+   * - 'almost' / 'incorrect' pauses the timer and asks "Você disse isso?"
+   *   before recording score or revealing the answer.
+   */
+  const handleMicFinalAlternatives = useCallback(
+    (alternatives: readonly string[]) => {
+      if (
+        currentRecordRef.current !== null ||
+        pendingConfirmationRef.current !== null
+      ) {
+        return;
+      }
+
+      const verdict = validateSpanishTime(alternatives, currentTime, timeRule);
+
+      if (verdict.status === 'correct') {
+        commitVerdict(verdict);
+        return;
+      }
+
+      setPendingConfirmation({ verdict });
+      setShowTypedInput(false);
+    },
+    [commitVerdict, currentTime, timeRule],
   );
 
   const {
@@ -212,23 +257,29 @@ export function ExamSessionView({
     stopListening,
     reset: resetRecognition,
   } = useSpeechRecognition({
-    onFinalAlternatives: commitEvaluatedAnswer,
+    onFinalAlternatives: handleMicFinalAlternatives,
   });
 
   const isListening =
     recognitionStatus === 'listening' || recognitionStatus === 'processing';
   const canUseMicrophone = isSttSupported && isSecureContext;
 
+  useEffect(() => {
+    isListeningRef.current = isListening;
+  }, [isListening]);
+
   const correctSoFar = useMemo(
     () => records.filter((item) => item.status === 'correct').length,
     [records],
   );
 
-  // Gentle 15s countdown (pauses automatically while user is actively speaking or after verdict)
+  // Configurable countdown timer with discreet watch escapement tick.
+  // Automatically pauses while listening, confirming transcript, or after answer reveal.
   useEffect(() => {
     if (
-      timerMode !== '15s' ||
+      timerSeconds === null ||
       currentRecord !== null ||
+      pendingConfirmation !== null ||
       isListening ||
       isTimedOut
     ) {
@@ -241,23 +292,35 @@ export function ExamSessionView({
           setIsTimedOut(true);
           return 0;
         }
-        return prev - 1;
+        const next = prev - 1;
+        // Never tick while mic is actively listening so speaker audio doesn't bleed into STT
+        if (!isListeningRef.current) {
+          playTimerTick(soundEnabled, next <= 5);
+        }
+        return next;
       });
     }, 1000);
 
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [timerMode, currentRecord, isListening, isTimedOut]);
+  }, [
+    timerSeconds,
+    currentRecord,
+    pendingConfirmation,
+    isListening,
+    isTimedOut,
+    soundEnabled,
+  ]);
 
   useEffect(() => {
-    if (showTypedInput && currentRecord === null) {
+    if (showTypedInput && currentRecord === null && pendingConfirmation === null) {
       inputRef.current?.focus();
     }
-  }, [showTypedInput, currentRecord]);
+  }, [showTypedInput, currentRecord, pendingConfirmation]);
 
   const handleToggleMic = () => {
-    if (currentRecord !== null) return;
+    if (currentRecord !== null || pendingConfirmation !== null) return;
 
     if (isListening) {
       playMicStop(soundEnabled);
@@ -268,19 +331,49 @@ export function ExamSessionView({
     stopSpeech();
     const started = startListening();
     if (started) {
+      isListeningRef.current = true;
       playMicStart(soundEnabled);
     } else {
       setShowTypedInput(true);
     }
   };
 
+  /** Typed fallback bypasses "Você disse isso?" and grades immediately. */
   const handleManualSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const cleaned = typedAnswer.trim();
     if (!cleaned || currentRecord !== null) return;
     stopSpeech();
     resetRecognition();
-    commitEvaluatedAnswer([cleaned]);
+    const verdict = validateSpanishTime([cleaned], currentTime, timeRule);
+    commitVerdict(verdict);
+  };
+
+  const handleConfirmSpokenVerdict = () => {
+    if (!pendingConfirmation) return;
+    commitVerdict(pendingConfirmation.verdict);
+  };
+
+  const handleRetryFromConfirmation = () => {
+    if (!pendingConfirmation) return;
+
+    stopSpeech();
+    resetRecognition();
+    pendingConfirmationRef.current = null;
+    setPendingConfirmation(null);
+
+    if (timerSeconds !== null) {
+      setSecondsLeft((prev) => Math.max(prev, 6));
+      setIsTimedOut(false);
+    }
+
+    const started = startListening();
+    if (started) {
+      isListeningRef.current = true;
+      playMicStart(soundEnabled);
+    } else {
+      setShowTypedInput(true);
+    }
   };
 
   const handleSkipQuestion = () => {
@@ -288,6 +381,7 @@ export function ExamSessionView({
 
     stopSpeech();
     resetRecognition();
+    setPendingConfirmation(null);
     playIncorrect(soundEnabled);
 
     const skippedRecord = createSkippedRecord(
@@ -323,16 +417,18 @@ export function ExamSessionView({
   const handleAdvance = () => {
     stopSpeech();
     resetRecognition();
-    playSoftTap(soundEnabled);
+    setPendingConfirmation(null);
 
     if (isLastQuestion) {
+      playSoftTap(soundEnabled);
       onFinish(records);
       return;
     }
 
+    playClockSpin(soundEnabled);
     setCurrentIndex((prev) => prev + 1);
     setCurrentRecord(null);
-    setSecondsLeft(QUESTION_TIMER_SECONDS);
+    setSecondsLeft(timerSeconds ?? 0);
     setIsTimedOut(false);
     setTypedAnswer('');
     setShowTypedInput(!canUseMicrophone);
@@ -341,6 +437,7 @@ export function ExamSessionView({
   const handleExitClick = () => {
     stopSpeech();
     resetRecognition();
+    setPendingConfirmation(null);
     playSoftTap(soundEnabled);
     onExit();
   };
@@ -350,8 +447,18 @@ export function ExamSessionView({
       ? ((currentIndex + (currentRecord ? 1 : 0)) / totalQuestions) * 100
       : 0;
 
+  const timerProgressPct =
+    timerSeconds !== null && timerSeconds > 0
+      ? (secondsLeft / timerSeconds) * 100
+      : 0;
+
   const shouldRenderFallbackInput =
     !canUseMicrophone || recognitionStatus === 'error' || showTypedInput;
+
+  const isUnrecognizedConfirmation =
+    pendingConfirmation !== null &&
+    (!pendingConfirmation.verdict.heardText ||
+      pendingConfirmation.verdict.category === 'unrecognized');
 
   return (
     <motion.div
@@ -399,15 +506,17 @@ export function ExamSessionView({
               )}
             </AnimatePresence>
 
-            {/* Optional 15s countdown pill */}
-            {timerMode === '15s' && (
+            {/* Configurable countdown pill */}
+            {timerSeconds !== null && (
               <span
                 className={`tabular-nums inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                   isTimedOut
                     ? 'border-rose-400/40 bg-rose-500/18 text-rose-200'
-                    : secondsLeft <= 5
-                      ? 'border-amber-400/40 bg-amber-500/18 text-amber-200'
-                      : 'border-white/14 bg-white/[0.06] text-white/75'
+                    : pendingConfirmation !== null
+                      ? 'border-[#C4B5FD]/35 bg-[#8B5CF6]/18 text-[#DDD6FE]'
+                      : secondsLeft <= 5
+                        ? 'border-amber-400/45 bg-amber-500/20 text-amber-200'
+                        : 'border-white/14 bg-white/[0.06] text-white/75'
                 }`}
               >
                 <Timer className="h-3 w-3" />
@@ -430,7 +539,7 @@ export function ExamSessionView({
           </div>
         </div>
 
-        {/* Smooth animated progress bar */}
+        {/* Smooth animated exam progress bar */}
         <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
           <motion.div
             className="h-full rounded-full"
@@ -443,6 +552,24 @@ export function ExamSessionView({
             transition={springSmooth}
           />
         </div>
+
+        {/* Subtle countdown bar when a timer is active and question is open */}
+        {timerSeconds !== null && currentRecord === null && (
+          <div className="mt-1.5 h-[3px] w-full overflow-hidden rounded-full bg-white/[0.06]">
+            <motion.div
+              className="h-full rounded-full"
+              style={{
+                background:
+                  isTimedOut || secondsLeft <= 5
+                    ? 'linear-gradient(90deg, #FB7185 0%, #F97316 100%)'
+                    : 'linear-gradient(90deg, #FDBA74 0%, #C4B5FD 100%)',
+              }}
+              initial={false}
+              animate={{ width: `${timerProgressPct}%` }}
+              transition={{ duration: 0.35, ease: 'easeOut' }}
+            />
+          </div>
+        )}
       </GlassCard>
 
       {/* Blind Analog Clock Stage (no digital peek, no Spanish answer before submitting) */}
@@ -465,7 +592,11 @@ export function ExamSessionView({
             Prova sem cola
           </span>
           <span className="text-[10px] font-medium text-white/45">
-            {currentRecord ? 'Respondido' : 'Fale em espanhol'}
+            {currentRecord
+              ? 'Respondido'
+              : pendingConfirmation
+                ? 'Confirme o que falou'
+                : 'Fale em espanhol'}
           </span>
         </div>
 
@@ -475,13 +606,141 @@ export function ExamSessionView({
             transitionMode="spin"
             motionNonce={currentIndex}
             hideDigitalToggle
+            showGuides={showDialGuides}
           />
         </div>
       </GlassCard>
 
-      {/* Answering Flow OR Per-Question Result Reveal */}
+      {/* Answering Flow OR Confirmation Gate OR Per-Question Result Reveal */}
       <AnimatePresence mode="wait" initial={false}>
-        {currentRecord === null ? (
+        {currentRecord === null && pendingConfirmation !== null ? (
+          /* Exam-only Speech Transcript Confirmation ("Você disse isso?") */
+          <motion.div
+            key={`confirm-${currentIndex}-${pendingConfirmation.verdict.heardText}`}
+            variants={fadeBlurVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <GlassCard
+              variant="elevated"
+              className="relative overflow-hidden rounded-[24px] border-amber-400/28 p-4"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 80% 65% at 50% 0%, rgba(249, 115, 22, 0.16) 0%, rgba(139, 92, 246, 0.14) 55%, transparent 100%)',
+                }}
+              />
+
+              <div className="relative z-10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-400/30 bg-amber-500/15 text-amber-200">
+                      <HelpCircle className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-bold tracking-[-0.01em] text-white">
+                        Você disse isso?
+                      </h3>
+                      <p className="text-[11px] text-white/55">
+                        {timerSeconds !== null
+                          ? 'Cronômetro pausado para conferência'
+                          : 'Conferência antes de corrigir'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quoted heard transcript box */}
+                <div className="glass-recessed rounded-2xl px-3.5 py-3">
+                  {isUnrecognizedConfirmation ? (
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-white/90">
+                        Não consegui entender o que foi falado.
+                      </p>
+                      {pendingConfirmation.verdict.heardText && (
+                        <p className="text-xs text-white/50">
+                          Captado: “{pendingConfirmation.verdict.heardText}”
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[15px] font-semibold tracking-[-0.01em] text-white">
+                      “{pendingConfirmation.verdict.heardText}”
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-xs leading-relaxed text-white/65">
+                  Se o microfone entendeu errado, fale novamente sem perder ponto.
+                </p>
+
+                {/* Confirmation action buttons */}
+                {isUnrecognizedConfirmation ? (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <GlassButton
+                      variant="accent"
+                      size="md"
+                      breathingAura
+                      onClick={handleRetryFromConfirmation}
+                      className="flex-1 text-xs font-semibold"
+                    >
+                      <Mic className="h-4 w-4" />
+                      <span>Falar novamente</span>
+                    </GlassButton>
+
+                    {pendingConfirmation.verdict.heardText ? (
+                      <GlassButton
+                        variant="glass"
+                        size="md"
+                        onClick={handleConfirmSpokenVerdict}
+                        className="px-3.5 text-xs"
+                      >
+                        <span>Sim, foi isso</span>
+                      </GlassButton>
+                    ) : (
+                      <GlassButton
+                        variant="subtle"
+                        size="md"
+                        onClick={handleSkipQuestion}
+                        className="px-3.5 text-xs"
+                      >
+                        <SkipForward className="h-3.5 w-3.5" />
+                        <span>Pular</span>
+                      </GlassButton>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                    <GlassButton
+                      variant="glass"
+                      size="md"
+                      onClick={handleConfirmSpokenVerdict}
+                      className="w-full text-xs font-medium"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Sim, foi isso</span>
+                    </GlassButton>
+
+                    <GlassButton
+                      variant="accent"
+                      size="md"
+                      breathingAura
+                      onClick={handleRetryFromConfirmation}
+                      className="w-full text-xs font-semibold"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Não, corrigir</span>
+                    </GlassButton>
+                  </div>
+                )}
+              </div>
+            </GlassCard>
+          </motion.div>
+        ) : currentRecord === null ? (
           <motion.div
             key={`answering-${currentIndex}`}
             variants={fadeBlurVariants}

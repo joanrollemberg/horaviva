@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Sparkles, Volume2, VolumeX } from 'lucide-react';
 import {
   fadeBlurVariants,
   iconSwapVariants,
@@ -9,6 +9,7 @@ import {
 import type {
   SegmentedOption,
   SpeechSpeed,
+  StudyMinuteStep,
   TimeRuleMode,
   UserPreferences,
 } from '../types/app';
@@ -22,6 +23,8 @@ export interface PreferencesSheetProps {
   preferences: UserPreferences;
   onChangeTimeRule: (rule: TimeRuleMode) => void;
   onChangeSpeechSpeed: (speed: SpeechSpeed) => void;
+  onChangeStudyMinuteStep: (step: StudyMinuteStep) => void;
+  onToggleDialGuides: () => void;
   onToggleSound: () => void;
 }
 
@@ -36,12 +39,19 @@ const SPEECH_SPEED_OPTIONS: ReadonlyArray<SegmentedOption<SpeechSpeed>> = [
   { value: 'slow', label: 'Devagar', badge: '0.75x' },
 ];
 
+const STUDY_STEP_OPTIONS: ReadonlyArray<SegmentedOption<StudyMinuteStep>> = [
+  { value: 'all', label: 'Todos' },
+  { value: '5min', label: '5 em 5' },
+];
+
 export function PreferencesSheet({
   open,
   onClose,
   preferences,
   onChangeTimeRule,
   onChangeSpeechSpeed,
+  onChangeStudyMinuteStep,
+  onToggleDialGuides,
   onToggleSound,
 }: PreferencesSheetProps) {
   return (
@@ -49,7 +59,7 @@ export function PreferencesSheet({
       open={open}
       onClose={onClose}
       title="Preferências"
-      subtitle="Personalize as regras de espanhol e o retorno de áudio"
+      subtitle="Personalize as regras de espanhol, guias visuais e áudio"
       closeLabel="Fechar preferências"
     >
       <div className="space-y-5">
@@ -167,7 +177,36 @@ export function PreferencesSheet({
           </GlassCard>
         </section>
 
-        {/* Speech playback speed (for Phase 3 TTS) */}
+        {/* Study mode minute interval mirror */}
+        <section
+          aria-labelledby="pref-study-step-heading"
+          className="space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              id="pref-study-step-heading"
+              className="text-xs font-semibold tracking-[0.04em] text-white/75 uppercase"
+            >
+              Minutos no modo Estudar
+            </h3>
+            <span className="text-[11px] text-white/45">
+              {preferences.studyMinuteStep === '5min'
+                ? 'Apenas :00, :05, :10...'
+                : 'Todos os minutos'}
+            </span>
+          </div>
+
+          <SegmentedControl
+            options={STUDY_STEP_OPTIONS}
+            value={preferences.studyMinuteStep}
+            onChange={onChangeStudyMinuteStep}
+            layoutId="pref-study-step-pill"
+            ariaLabel="Filtro de minutos no modo Estudar"
+            size="sm"
+          />
+        </section>
+
+        {/* Speech playback speed */}
         <section aria-labelledby="pref-speed-heading" className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <h3
@@ -176,7 +215,9 @@ export function PreferencesSheet({
             >
               Velocidade da voz
             </h3>
-            <span className="text-[11px] text-white/45">Pronúncia em espanhol</span>
+            <span className="text-[11px] text-white/45">
+              Pronúncia em espanhol
+            </span>
           </div>
 
           <SegmentedControl
@@ -189,11 +230,69 @@ export function PreferencesSheet({
           />
         </section>
 
+        {/* Dial precision guides toggle */}
+        <section aria-labelledby="pref-guides-heading">
+          <div className="glass-recessed flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-white/[0.06]">
+                <Sparkles
+                  className={`h-4 w-4 transition-colors ${
+                    preferences.showDialGuides
+                      ? 'text-[#C4B5FD]'
+                      : 'text-white/45'
+                  }`}
+                />
+              </div>
+
+              <div className="min-w-0">
+                <h3
+                  id="pref-guides-heading"
+                  className="text-sm font-medium text-white"
+                >
+                  Guia luminosa no relógio
+                </h3>
+                <p className="text-xs leading-snug text-white/50">
+                  Pisca a marca exata da hora (roxo) e do minuto (laranja)
+                </p>
+              </div>
+            </div>
+
+            <motion.button
+              type="button"
+              role="switch"
+              aria-checked={preferences.showDialGuides}
+              aria-label="Alternar guia luminosa no relógio"
+              onClick={onToggleDialGuides}
+              whileTap={tactileTap}
+              transition={springSnappy}
+              className={`relative flex h-8 w-14 shrink-0 items-center rounded-full border p-1 transition-colors duration-200 ${
+                preferences.showDialGuides
+                  ? 'justify-end border-white/25 shadow-[0_0_20px_-4px_rgba(139,92,246,0.55)]'
+                  : 'justify-start border-white/12 bg-white/[0.06]'
+              }`}
+              style={
+                preferences.showDialGuides
+                  ? {
+                      background:
+                        'linear-gradient(135deg, #F97316 0%, #EC4899 54%, #8B5CF6 100%)',
+                    }
+                  : undefined
+              }
+            >
+              <motion.span
+                layout
+                transition={springSnappy}
+                className="block h-6 w-6 rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.4)]"
+              />
+            </motion.button>
+          </div>
+        </section>
+
         {/* Sound effects toggle */}
         <section aria-labelledby="pref-sound-heading">
           <div className="glass-recessed flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
             <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/12 bg-white/[0.06] text-white/90">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-white/[0.06] text-white/90">
                 <AnimatePresence mode="wait" initial={false}>
                   {preferences.soundEnabled ? (
                     <motion.span

@@ -261,3 +261,32 @@
   border-radius: 9999px;
   background: transparent;
 }
+
+/* Gentle breathing precision pulse for AnalogClock active hour & minute guides */
+@keyframes dial-guide-pulse {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.dial-guide-pulse-orange {
+  filter: drop-shadow(0 0 5px rgba(251, 146, 60, 0.85));
+  animation: dial-guide-pulse 1.6s ease-in-out infinite;
+}
+
+.dial-guide-pulse-violet {
+  filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.82));
+  animation: dial-guide-pulse 1.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dial-guide-pulse-orange,
+  .dial-guide-pulse-violet {
+    animation: none;
+    opacity: 1;
+  }
+}

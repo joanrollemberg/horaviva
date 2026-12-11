@@ -22,6 +22,7 @@ export function SegmentedControl<T extends string>({
   className = '',
 }: SegmentedControlProps<T>) {
   const heightClass = size === 'md' ? 'h-11 text-sm' : 'h-10 text-[13px]';
+  const horizontalPaddingClass = options.length >= 4 ? 'px-1.5' : 'px-3';
 
   return (
     <div
@@ -44,7 +45,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             whileTap={tactileTap}
             transition={springSnappy}
-            className={`relative z-10 flex items-center justify-center gap-1.5 rounded-[13px] px-3 font-medium tracking-[-0.01em] select-none transition-colors duration-200 ${heightClass} ${
+            className={`relative z-10 flex items-center justify-center gap-1.5 rounded-[13px] ${horizontalPaddingClass} font-medium tracking-[-0.01em] select-none transition-colors duration-200 ${heightClass} ${
               isActive ? 'text-white' : 'text-white/60 hover:text-white/85'
             }`}
           >

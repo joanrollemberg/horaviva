@@ -181,3 +181,93 @@ export function playExamComplete(enabled: boolean, highScore: boolean): void {
     { freq: 659.25, delay: 0.19, duration: 0.32, gain: 0.054, type: 'sine' },
   ]);
 }
+
+function scheduleFilteredClick(
+  ctx: AudioContext,
+  spec: {
+    freq: number;
+    endFreq: number;
+    delay: number;
+    duration: number;
+    gain: number;
+    filterFreq: number;
+  },
+): void {
+  const now = ctx.currentTime + spec.delay;
+  const osc = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  const amp = ctx.createGain();
+
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(spec.freq, now);
+  osc.frequency.exponentialRampToValueAtTime(spec.endFreq, now + spec.duration);
+
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(spec.filterFreq, now);
+  filter.Q.setValueAtTime(1.8, now);
+
+  amp.gain.setValueAtTime(0.0001, now);
+  amp.gain.exponentialRampToValueAtTime(Math.max(spec.gain, 0.0002), now + 0.0025);
+  amp.gain.exponentialRampToValueAtTime(0.0001, now + spec.duration);
+
+  osc.connect(filter);
+  filter.connect(amp);
+  amp.connect(ctx.destination);
+
+  osc.start(now);
+  osc.stop(now + spec.duration + 0.008);
+}
+
+/**
+ * Refined mechanical watch-gear sweep (~460ms): a brief cascade of 8 tiny
+ * soft filtered clicks that start quick and decelerate smoothly as hands settle.
+ */
+export function playClockSpin(enabled: boolean): void {
+  if (!enabled) return;
+
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const offsetsSec = [0, 0.036, 0.076, 0.122, 0.176, 0.24, 0.316, 0.408];
+    const baseFreqs = [1960, 1890, 1820, 1740, 1660, 1580, 1490, 1380];
+    const gains = [0.048, 0.05, 0.052, 0.048, 0.044, 0.04, 0.038, 0.036];
+
+    for (let i = 0; i < offsetsSec.length; i += 1) {
+      scheduleFilteredClick(ctx, {
+        freq: baseFreqs[i],
+        endFreq: baseFreqs[i] * 0.62,
+        delay: offsetsSec[i],
+        duration: 0.015,
+        gain: gains[i],
+        filterFreq: baseFreqs[i] * 0.92,
+      });
+    }
+  } catch {
+    // Never interrupt UX if Web Audio scheduling fails
+  }
+}
+
+/**
+ * Discreet mechanical watch escapement tick (~18ms decay) for Prova Oral countdown.
+ * Slightly warmer/brighter pitch during final 5 urgent seconds while remaining soft.
+ */
+export function playTimerTick(enabled: boolean, urgent = false): void {
+  if (!enabled) return;
+
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    scheduleFilteredClick(ctx, {
+      freq: urgent ? 1660 : 1160,
+      endFreq: urgent ? 1120 : 780,
+      delay: 0,
+      duration: 0.018,
+      gain: urgent ? 0.036 : 0.026,
+      filterFreq: urgent ? 1580 : 1120,
+    });
+  } catch {
+    // Ignore audio errors silently
+  }
+}
